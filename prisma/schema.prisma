@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
@@ -15,6 +16,8 @@ model User {
   emailVerified DateTime?
   image         String?
   password      String?
+  // Retain existing roles in Postgres without requiring the column on older deployments.
+  role          String    @default("USER") @ignore
   accounts      Account[]
   sessions      Session[]
   transactions  Transaction[]

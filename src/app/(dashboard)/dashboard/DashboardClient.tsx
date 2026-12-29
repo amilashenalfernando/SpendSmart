@@ -1,16 +1,20 @@
 "use client";
 
+import { isSavingsDeposit as isDeposit, isSavingsWithdrawal as isWithdrawal } from "@/lib/ledger";
+
 import { useState } from "react";
 import { Transaction, Type } from "@prisma/client";
 import { format } from "date-fns";
-import { TrendingUp, TrendingDown, Wallet, Plus, Edit2, Trash2, ArrowRight, PieChart, Landmark } from "lucide-react";
+import { TrendingUp, TrendingDown, Landmark, Plus, ArrowRight, ShieldCheck } from "lucide-react";
 import { MonthlyBarChart } from "@/components/charts/MonthlyBarChart";
 import { Modal } from "@/components/ui/Modal";
 import { TransactionForm } from "@/components/forms/TransactionForm";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useCurrency } from "@/components/providers/CurrencyProvider";
-import toast from "react-hot-toast";
+import { Button } from "@/components/ui/Button";
+import { WeeklyAllowanceTracker } from "@/components/dashboard/WeeklyAllowanceTracker";
 
 const CATEGORY_ICONS: Record<string, string> = {
   FOOD: "🍔", TRANSPORT: "🚗", HOUSING: "🏠", HEALTH: "💊",
@@ -22,7 +26,12 @@ interface DashboardClientProps {
     totalIncome: number;
     totalExpenses: number;
     netBalance: number;
+    savingsRate: number;
+    walletBalance?: number;
     topCategory: string;
+    monthlySavingsDeposits?: number;
+    monthlySavingsWithdrawals?: number;
+    totalSavings?: number;
   };
   recentTransactions: Transaction[];
   chartTransactions: Transaction[];
@@ -34,9 +43,7 @@ export function DashboardClient({ stats, recentTransactions, chartTransactions }
   const router = useRouter();
   const { formatAmount } = useCurrency();
 
-  const savingsRate = stats.totalIncome > 0 
-    ? Math.round((stats.netBalance / stats.totalIncome) * 100) 
-    : 0;
+  const { savingsRate } = stats;
 
   const handleSuccess = () => {
     setIsModalOpen(false);
@@ -44,184 +51,235 @@ export function DashboardClient({ stats, recentTransactions, chartTransactions }
     router.refresh();
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this transaction?")) return;
-    try {
-      const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        toast.success("Transaction deleted");
-        router.refresh();
-      } else {
-        toast.error("Failed to delete");
-      }
-    } catch {
-      toast.error("An error occurred");
-    }
-  };
+  const walletCash = stats.walletBalance ?? stats.netBalance;
 
   return (
     <div className="space-y-8">
       {/* Top Banner / Total Balance */}
-      <div className="relative overflow-hidden rounded-[2rem] bg-slate-900 p-8 md:p-10 text-white shadow-2xl">
-        <div className="absolute top-0 right-0 p-32 bg-blue-600/20 rounded-full blur-[120px] -mr-20 -mt-20"></div>
-        <div className="absolute bottom-0 left-0 p-24 bg-indigo-600/10 rounded-full blur-[100px] -ml-20 -mb-20"></div>
+      <div className="relative overflow-hidden rounded-[32px] bg-[#0C0D1E] p-8 md:p-10 text-white shadow-midnight border border-white/10">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-[#7C4AF4]/25 rounded-full blur-[100px] -mr-20 -mt-20 pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-64 h-64 bg-indigo-500/15 rounded-full blur-[90px] -ml-20 -mb-20 pointer-events-none" />
         
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div>
-            <p className="text-blue-400 font-bold uppercase tracking-widest text-[10px] mb-2">Available Balance</p>
-            <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3">
-              {formatAmount(stats.netBalance)}
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-[#A78BFA] text-xs font-bold uppercase tracking-wider mb-3">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              This month’s wallet balance
+            </div>
+            <h1 className="text-4xl md:text-5xl font-black tracking-tight mb-3 text-white">
+              {formatAmount(walletCash)}
             </h1>
-            <div className="flex items-center gap-4 text-slate-400">
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10">
-                <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
-                <span className="text-xs font-medium text-slate-200">System Healthy</span>
-              </div>
-              <p className="text-xs font-medium">Updated just now</p>
+            <div className="flex flex-wrap items-center gap-4 text-slate-400 text-xs font-semibold">
+              <span className="text-slate-200">
+                Net savings: {formatAmount(stats.netBalance)}
+              </span>
+              <span>•</span>
+              <span className="text-[#A78BFA]">
+                Vault Savings: {formatAmount(stats.totalSavings || 0)}
+              </span>
+              <span>•</span>
+              <span className="text-emerald-400 flex items-center gap-1">
+                <ShieldCheck size={14} /> Monthly overview
+              </span>
             </div>
           </div>
           
-          <div className="flex flex-col gap-4 w-full md:w-auto">
-            <button
+          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+            <Button
               onClick={() => setIsModalOpen(true)}
-              className="flex items-center justify-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold transition-all shadow-lg shadow-blue-600/20 active:scale-95 text-sm"
+              variant="primary"
+              size="md"
+              className="px-6 gap-2 text-sm font-bold shadow-lg shadow-purple-600/30"
             >
-              <Plus size={18} strokeWidth={3} /> Add Transaction
-            </button>
+              <Plus size={18} strokeWidth={2.5} /> Add Record
+            </Button>
+            <Link href="/transactions">
+              <Button
+                variant="outline"
+                size="md"
+                className="px-6 text-sm font-bold bg-white/10 border-white/20 text-white hover:bg-white/20 w-full sm:w-auto"
+              >
+                All Transactions
+              </Button>
+            </Link>
           </div>
         </div>
       </div>
 
+      {/* Budget & Savings Monitor */}
+      <WeeklyAllowanceTracker 
+        allTransactions={chartTransactions} 
+        onRefresh={() => router.refresh()} 
+        monthlyIncome={stats.totalIncome}
+        monthlyExpenses={stats.totalExpenses}
+        walletBalanceProp={walletCash}
+        totalSavingsProp={stats.totalSavings}
+      />
+
       {/* Primary Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="glass-card p-6 group">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 group-hover:scale-110 transition-transform duration-500">
-              <TrendingUp size={20} />
+        {/* Total Income */}
+        <div className="glass-card p-6 border-violet-100 hover:border-violet-300 group">
+          <div className="flex items-center gap-3.5 mb-4">
+            <div className="w-11 h-11 rounded-2xl bg-purple-50 text-[#7C4AF4] flex items-center justify-center border border-purple-100 group-hover:scale-105 transition-transform">
+              <TrendingUp size={22} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Income</p>
-              <h3 className="text-xl font-bold text-slate-900">{formatAmount(stats.totalIncome)}</h3>
+              <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Total Money In</p>
+              <h3 className="text-2xl font-black text-[#0C0D1E] tracking-tight">{formatAmount(stats.totalIncome)}</h3>
             </div>
           </div>
-          <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-             <div className="h-full bg-blue-500 rounded-full" style={{ width: '100%' }}></div>
+          <div className="w-full h-1.5 bg-violet-50 rounded-full overflow-hidden">
+            <div className="h-full bg-[#7C4AF4] rounded-full" style={{ width: '100%' }} />
           </div>
         </div>
 
-        <div className="glass-card p-6 group">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center border border-red-100 group-hover:scale-110 transition-transform duration-500">
-              <TrendingDown size={20} />
+        {/* Total Expenses */}
+        <div className="glass-card p-6 border-violet-100 hover:border-violet-300 group">
+          <div className="flex items-center gap-3.5 mb-4">
+            <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center border border-rose-100 group-hover:scale-105 transition-transform">
+              <TrendingDown size={22} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Expenses</p>
-              <h3 className="text-xl font-bold text-slate-900">{formatAmount(stats.totalExpenses)}</h3>
+              <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Total Money Out</p>
+              <h3 className="text-2xl font-black text-[#0C0D1E] tracking-tight">{formatAmount(stats.totalExpenses)}</h3>
             </div>
           </div>
-          <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-             <div 
-                className="h-full bg-red-500 rounded-full" 
-                style={{ width: `${stats.totalIncome > 0 ? (stats.totalExpenses / stats.totalIncome) * 100 : 0}%` }}
-             ></div>
+          <div className="w-full h-1.5 bg-rose-50 rounded-full overflow-hidden">
+            <div 
+              className="h-full bg-rose-500 rounded-full" 
+              style={{ width: `${Math.min(100, stats.totalIncome > 0 ? (stats.totalExpenses / stats.totalIncome) * 100 : 0)}%` }}
+            />
           </div>
         </div>
 
-        <div className="glass-card p-6 group">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100 group-hover:scale-110 transition-transform duration-500">
+        {/* Active Remaining Balance */}
+        <div className="glass-card p-6 border-violet-100 hover:border-violet-300 group">
+          <div className="flex items-center gap-3.5 mb-4">
+            <div className="w-11 h-11 rounded-2xl bg-[#0C0D1E] text-[#A78BFA] flex items-center justify-center border border-slate-800 group-hover:scale-105 transition-transform">
               <Landmark size={20} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Remaining (Savings)</p>
-              <h3 className="text-xl font-bold text-slate-900">{formatAmount(stats.netBalance)}</h3>
+              <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest">Active Balance</p>
+              <h3 className="text-2xl font-black text-[#0C0D1E] tracking-tight">{formatAmount(walletCash)}</h3>
             </div>
           </div>
-          <div className="flex items-center justify-between">
-            <p className="text-[10px] font-bold text-slate-400">{savingsRate}% of Income</p>
-            <div className="w-20 h-1 bg-slate-100 rounded-full overflow-hidden">
-               <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${savingsRate}%` }}></div>
-            </div>
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
+            <span>Savings rate</span>
+            <span className="text-[#7C4AF4]">{savingsRate}%</span>
+          </div>
+          <div className="w-full h-1.5 bg-violet-50 rounded-full overflow-hidden">
+            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.max(0, Math.min(100, savingsRate))}%` }} />
           </div>
         </div>
       </div>
 
       {/* Charts + Recent transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 glass-card p-8">
-          <div className="flex items-center justify-between mb-8">
-            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Financial Overview</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-8 glass-card p-6 md:p-8 border-violet-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+            <div>
+              <h2 className="text-xl font-extrabold text-[#0C0D1E] tracking-tight">Financial Overview</h2>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">6-month trend trajectory</p>
+            </div>
             <div className="flex gap-2">
-              <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 border border-blue-100 text-[10px] font-bold text-blue-600 uppercase tracking-wider">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Income
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 border border-purple-100 text-[11px] font-bold text-[#6733DE]">
+                <span className="w-2 h-2 rounded-full bg-[#7C4AF4]" /> Inflow
               </div>
-              <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-red-50 border border-red-100 text-[10px] font-bold text-red-600 uppercase tracking-wider">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span> Expenses
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-100 text-[11px] font-bold text-rose-600">
+                <span className="w-2 h-2 rounded-full bg-rose-500" /> Outflow
               </div>
             </div>
           </div>
-          <div className="h-[280px]">
+          <div className="h-[290px] w-full min-w-0">
             <MonthlyBarChart transactions={chartTransactions} />
           </div>
         </div>
 
-        <div className="glass-card p-6 flex flex-col">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-lg font-bold text-slate-900">Recent Activity</h2>
-            <button
-              onClick={() => router.push("/transactions")}
-              className="p-2 rounded-xl bg-slate-50 text-slate-400 hover:text-blue-600 transition-all active:scale-90"
-            >
-              <ArrowRight size={20} />
-            </button>
-          </div>
+        <div className="lg:col-span-4 glass-card p-6 md:p-7 flex flex-col border-violet-100 justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-lg font-extrabold text-[#0C0D1E] tracking-tight">Recent Activity</h2>
+              <Link
+                href="/transactions"
+                className="w-8 h-8 rounded-full bg-purple-50 text-[#7C4AF4] hover:bg-[#7C4AF4] hover:text-white transition-all flex items-center justify-center active:scale-95"
+                title="View All Transactions"
+              >
+                <ArrowRight size={15} />
+              </Link>
+            </div>
 
-          <div className="flex-1 space-y-3">
-            {recentTransactions.slice(0, 6).map((t) => (
-              <div key={t.id} className="group flex items-center justify-between p-4 rounded-2xl bg-white border border-slate-50 hover:border-blue-100 hover:shadow-xl hover:shadow-blue-500/5 transition-all">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-xl shrink-0 group-hover:bg-blue-50 group-hover:border-blue-100 transition-colors">
-                    {CATEGORY_ICONS[t.category] || "📦"}
+            <div className="space-y-3">
+              {recentTransactions.slice(0, 5).map((t) => {
+                const isSavingsDeposit = isDeposit(t);
+                const isSavingsWithdraw = isWithdrawal(t);
+                
+                return (
+                  <div 
+                    key={t.id} 
+                    className="flex items-center justify-between p-3.5 rounded-2xl bg-white border border-violet-100/70 hover:border-violet-300 hover:shadow-sm transition-all"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-purple-50 border border-purple-100/60 flex items-center justify-center text-lg shrink-0">
+                        {isSavingsDeposit ? "🏦" : isSavingsWithdraw ? "↩️" : (CATEGORY_ICONS[t.category] || "📦")}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-[#0C0D1E] truncate">{t.title}</p>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          {format(new Date(t.date), "MMM d")} • {isSavingsDeposit || isSavingsWithdraw ? "Savings Vault" : t.category.toLowerCase()}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 pl-3">
+                      {isSavingsDeposit ? (
+                        <div>
+                          <p className="font-black text-sm text-[#7C4AF4]">{formatAmount(t.amount)}</p>
+                          <span className="text-[9px] font-bold text-purple-600 bg-purple-50 px-1.5 py-0.5 rounded-full">Vault Saved</span>
+                        </div>
+                      ) : isSavingsWithdraw ? (
+                        <div>
+                          <p className="font-black text-sm text-emerald-600">+{formatAmount(t.amount)}</p>
+                          <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">To Budget</span>
+                        </div>
+                      ) : (
+                        <p className={cn(
+                          "font-black text-sm",
+                          t.type === Type.INCOME ? "text-[#7C4AF4]" : "text-[#0C0D1E]"
+                        )}>
+                          {t.type === Type.INCOME ? "+" : "-"}{formatAmount(t.amount)}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm text-slate-900 truncate">{t.title}</p>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">{format(new Date(t.date), "MMM d")}</p>
-                  </div>
-                </div>
-                <div className="text-right ml-4">
-                  <p className={cn(
-                    "font-bold text-sm",
-                    t.type === Type.INCOME ? "text-blue-600" : "text-slate-900"
-                  )}>
-                    {t.type === Type.INCOME ? "+" : "-"}{formatAmount(t.amount)}
-                  </p>
-                </div>
-              </div>
-            ))}
-            
-            {recentTransactions.length === 0 && (
-               <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center text-3xl mb-4 opacity-50">
+                );
+              })}
+              
+              {recentTransactions.length === 0 && (
+                <div className="flex flex-col items-center justify-center py-10 text-center">
+                  <div className="w-12 h-12 bg-purple-50 rounded-2xl flex items-center justify-center text-2xl mb-2">
                     📉
                   </div>
-                  <p className="text-slate-400 font-bold text-sm">No activity yet</p>
-               </div>
-            )}
+                  <p className="text-slate-400 font-bold text-xs">No transactions recorded yet</p>
+                </div>
+              )}
+            </div>
           </div>
 
-          <button
-             onClick={() => setIsModalOpen(true)}
-             className="mt-8 w-full py-4 rounded-2xl bg-slate-900 text-white font-bold hover:bg-slate-800 transition-all flex items-center justify-center gap-2 group"
+          <Button
+            onClick={() => setIsModalOpen(true)}
+            variant="midnight"
+            size="md"
+            className="mt-6 w-full font-bold gap-2"
           >
-             <Plus size={18} strokeWidth={3} className="group-hover:rotate-90 transition-transform duration-300" /> New Transaction
-          </button>
+            <Plus size={16} /> New Transaction
+          </Button>
         </div>
       </div>
 
       <Modal
         isOpen={isModalOpen}
         onClose={() => { setIsModalOpen(false); setEditingTransaction(null); }}
-        title={editingTransaction ? "Edit Transaction" : "Add Transaction"}
+        title={editingTransaction ? "Edit Transaction" : "New Transaction"}
       >
         <TransactionForm
           initialData={editingTransaction}
@@ -229,6 +287,16 @@ export function DashboardClient({ stats, recentTransactions, chartTransactions }
           onCancel={() => { setIsModalOpen(false); setEditingTransaction(null); }}
         />
       </Modal>
+
+      {/* Quick-Add Floating Action Button (FAB) for Instant Mobile Logging */}
+      <button
+        onClick={() => setIsModalOpen(true)}
+        className="fixed bottom-6 right-6 z-40 md:hidden flex items-center justify-center w-14 h-14 rounded-full bg-[#7C4AF4] hover:bg-[#6837DE] active:scale-95 text-white shadow-2xl shadow-purple-600/50 transition-all border-2 border-white focus:outline-none"
+        aria-label="Quick Add Transaction"
+        title="Quick Add Transaction"
+      >
+        <Plus size={28} strokeWidth={2.8} />
+      </button>
     </div>
   );
 }

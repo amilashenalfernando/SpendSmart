@@ -1,73 +1,82 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { toast } from "react-hot-toast";
 
 interface DownloadReportButtonProps {
+  prepare?: () => Promise<void>;
+  onFinish?: () => void;
+  disabled?: boolean;
   reportName: string;
   targetId: string;
+  buttonText?: string;
+  className?: string;
+  variant?: "primary" | "secondary" | "outline" | "ghost" | "midnight";
+  size?: "sm" | "md" | "lg";
 }
 
-export function DownloadReportButton({ reportName, targetId }: DownloadReportButtonProps) {
+export function DownloadReportButton({ 
+  prepare, onFinish, disabled,
+  reportName, 
+  targetId, 
+  buttonText = "Download PDF",
+  className = "",
+  variant = "outline",
+  size = "sm"
+}: DownloadReportButtonProps) {
   const [isGenerating, setIsGenerating] = useState(false);
 
   const handleDownload = async () => {
     const element = document.getElementById(targetId);
     if (!element) {
-      toast.error("Report content not found");
+      toast.error("Statement content not ready yet");
       return;
     }
 
     try {
       setIsGenerating(true);
       
-      // Give time for any animations to finish
-      await new Promise(resolve => setTimeout(resolve, 800));
-
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: true, // Enable logging to see errors in console
-        backgroundColor: "#ffffff",
-        onclone: (clonedDoc) => {
-          const clonedElement = clonedDoc.getElementById(targetId);
-          if (clonedElement) {
-            clonedElement.style.display = "block";
-            clonedElement.style.visibility = "visible";
-            clonedElement.style.position = "relative";
-            clonedElement.style.width = "850px";
-            clonedElement.style.left = "0";
-            clonedElement.style.top = "0";
-          }
-        }
-      });
-
-      if (!canvas || canvas.width === 0 || canvas.height === 0) {
-        throw new Error("Canvas generation failed: Invalid dimensions");
+      await prepare?.();
+      await document.fonts.ready;
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+      // Render bounded groups of whole rows rather than a single oversized canvas.
+      const perPage = 14;
+      const count = element.querySelectorAll("[data-ledger-row]").length;
+      const pages = Math.max(1, Math.ceil(count / perPage));
+      for (let index = 0; index < pages; index++) {
+        const canvas = await html2canvas(element, {
+          scale: 2, useCORS: true, logging: false, backgroundColor: "#ffffff",
+          onclone: doc => {
+            const copy = doc.getElementById(targetId)!;
+            copy.style.display = "block";
+            copy.querySelectorAll("[data-ledger-row]").forEach((row, i) => {
+              if (Math.floor(i / perPage) !== index) row.remove();
+            });
+            if (index < pages - 1) copy.querySelector("tfoot")?.remove();
+          },
+        });
+        if (!canvas.width || !canvas.height) throw new Error("Unable to render statement");
+        if (index) pdf.addPage();
+        const scale = Math.min(194 / canvas.width, 275 / canvas.height);
+        const width = canvas.width * scale;
+        pdf.addImage(canvas, "PNG", (210 - width) / 2, 8, width, canvas.height * scale, undefined, "FAST");
+        pdf.setFontSize(9);
+        pdf.text(`Page ${index + 1} of ${pages}`, 105, 290, { align: "center" });
+        canvas.width = canvas.height = 0;
       }
 
-      const imgData = canvas.toDataURL("image/png", 1.0);
-      
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-      
-      const imgWidth = pdfWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      
-      pdf.addImage(imgData, "PNG", 0, 0, imgWidth, imgHeight, undefined, 'FAST');
-      
       pdf.save(`${reportName.replace(/\s+/g, "_")}.pdf`);
       
-      toast.success("Bank statement downloaded!");
-    } catch (error: any) {
+      toast.success("PDF Statement downloaded successfully!");
+    } catch (error) {
       console.error("PDF Generation Detailed Error:", error);
-      toast.error(`Generation failed: ${error.message || "Unknown error"}`);
+      toast.error(`Generation failed: ${error instanceof Error ? error.message : "Unknown error"}`);
     } finally {
+      onFinish?.();
       setIsGenerating(false);
     }
   };
@@ -75,19 +84,20 @@ export function DownloadReportButton({ reportName, targetId }: DownloadReportBut
   return (
     <Button
       onClick={handleDownload}
-      disabled={isGenerating}
-      variant="outline"
-      className="gap-2 rounded-xl border-slate-200 hover:bg-slate-50 font-semibold"
+      disabled={disabled || isGenerating}
+      variant={variant}
+      size={size}
+      className={`gap-2 font-bold ${className}`}
     >
       {isGenerating ? (
         <>
-          <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-          <span>Generating...</span>
+          <Loader2 className="h-4 w-4 animate-spin text-[#7C4AF4]" />
+          <span>Generating PDF...</span>
         </>
       ) : (
         <>
-          <Download className="h-4 w-4 text-blue-600" />
-          <span>Download PDF</span>
+          <Download className="h-4 w-4 text-[#7C4AF4]" />
+          <span>{buttonText}</span>
         </>
       )}
     </Button>

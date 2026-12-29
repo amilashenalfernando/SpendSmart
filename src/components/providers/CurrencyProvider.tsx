@@ -1,44 +1,48 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-type Currency = "$" | "€" | "£" | "Rs" | "¥";
+const codes = { Rs: "LKR", "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY" } as const;
+export type Currency = keyof typeof codes;
+type Preference = { currency: Currency; rate: number };
+const storageKey = "spendsmart_display_currency";
+const base: Preference = { currency: "Rs", rate: 1 };
 
-interface CurrencyContextType {
-  currency: Currency;
-  setCurrency: (currency: Currency) => void;
+const CurrencyContext = createContext<(Preference & {
+  code: string;
+  setCurrency: (currency: Currency, rate: number) => void;
   formatAmount: (amount: number) => string;
-}
+}) | null>(null);
 
-const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
-
-export function CurrencyProvider({ children }: { children: React.ReactNode }) {
-  const [currency, setCurrencyState] = useState<Currency>("$");
-  const [mounted, setMounted] = useState(false);
-
+export function CurrencyProvider({ children }: { children: ReactNode }) {
+  const [{ currency, rate }, setPreference] = useState(base);
   useEffect(() => {
-    setMounted(true);
-    const saved = localStorage.getItem("spendsmart_currency");
-    if (saved && ["$", "€", "£", "Rs", "¥"].includes(saved)) {
-      setCurrencyState(saved as Currency);
-    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (saved && Object.prototype.hasOwnProperty.call(codes, saved.currency) &&
+          saved.currency !== "Rs" && Number.isFinite(saved.rate) && saved.rate > 0) {
+        setPreference(saved);
+      }
+    } catch { /* Keep LKR if browser storage is unavailable. */ }
   }, []);
 
-  const setCurrency = (newCurrency: Currency) => {
-    setCurrencyState(newCurrency);
-    localStorage.setItem("spendsmart_currency", newCurrency);
-  };
+  function setCurrency(currency: Currency, rate: number) {
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    const preference = currency === "Rs" ? base : { currency, rate };
+    setPreference(preference);
+    try { localStorage.setItem(storageKey, JSON.stringify(preference)); } catch { /* Session only */ }
+  }
 
+  // Stored amounts and input fields are always LKR. Rate = LKR per display unit.
   const formatAmount = (amount: number) => {
-    if (!mounted) return `$${amount.toFixed(2)}`;
-    // Some currencies have space between symbol and amount, some don't.
-    // LKR uses "Rs " typically.
-    const space = currency === "Rs" ? " " : "";
-    return `${currency}${space}${amount.toFixed(2)}`;
+    const value = amount / rate;
+    const digits = Math.abs(value).toLocaleString("en-US", {
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    });
+    return (value < 0 ? "-" : "") + (currency === "Rs" ? "Rs. " : currency) + digits;
   };
-
   return (
-    <CurrencyContext.Provider value={{ currency, setCurrency, formatAmount }}>
+    <CurrencyContext.Provider value={{ currency, code: codes[currency], rate, setCurrency, formatAmount }}>
       {children}
     </CurrencyContext.Provider>
   );
@@ -46,8 +50,6 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
 
 export function useCurrency() {
   const context = useContext(CurrencyContext);
-  if (context === undefined) {
-    throw new Error("useCurrency must be used within a CurrencyProvider");
-  }
+  if (!context) throw new Error("useCurrency must be used within a CurrencyProvider");
   return context;
 }
