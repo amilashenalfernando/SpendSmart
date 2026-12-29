@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
@@ -15,6 +16,7 @@ model User {
   emailVerified DateTime?
   image         String?
   password      String?
+  role          String    @default("USER")
   accounts      Account[]
   sessions      Session[]
   transactions  Transaction[]
