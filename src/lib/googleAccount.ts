@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 
 type GoogleIdentity = { sub: string; email: string; name?: string | null; image?: string | null };
-const publicFields = { id: true, name: true, email: true, image: true, role: true } as const;
+const publicFields = { id: true, name: true, email: true, image: true } as const;
 
 // The provider subject, not the email, identifies a returning Google user.
 export async function resolveGoogleAccount(identity: GoogleIdentity, sessionId?: string, linkId?: string) {

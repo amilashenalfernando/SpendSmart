@@ -16,7 +16,6 @@ async function main() {
       email: 'demo@example.invalid',
       name: 'Demo User',
       password: hashedPassword,
-      role: 'USER',
     },
   })
 

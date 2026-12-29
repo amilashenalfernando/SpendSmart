@@ -48,7 +48,6 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           image: user.image,
-          role: user.role,
         };
       }
     })
@@ -66,7 +65,6 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       if (token && session.user) {
         session.user.id = token.sub as string;
-        session.user.role = token.role as string;
         if (token.email) session.user.email = token.email as string;
       }
       return session;
@@ -80,7 +78,6 @@ export const authOptions: NextAuthOptions = {
       }
       if (user) {
         token.sub = user.id;
-        token.role = user.role;
         token.email = user.email || undefined;
       }
       return token;
