@@ -26,7 +26,37 @@
 
 *All screenshots use fictional data.*
 
-**Built with** Next.js, TypeScript, Tailwind CSS, Recharts, NextAuth, Prisma and PostgreSQL (Neon). Hosted on Vercel.
+## Technology stack
+
+| Layer | Technology | What it does in SpendSmart |
+| :--- | :--- | :--- |
+| Interface | React, TypeScript, Tailwind CSS | Powers the dashboard, transaction forms, budget controls and search filters. |
+| Application server | Next.js App Router, Vercel | Renders the dashboard and reports on the server. API routes validate and save changes from the browser. |
+| Authentication | NextAuth.js, Google OAuth, bcrypt | Supports Google sign-in and password checks against stored hashes. A signed-in session identifies whose records to load. |
+| Database | Prisma ORM, PostgreSQL on Neon | Connects each user to their transactions and linked sign-in accounts. Prisma handles database queries and schema migrations. |
+| Charts and exports | Recharts, html2canvas, jsPDF | Draws spending trends and category breakdowns, then lets users download PDF statements from the browser. |
+
+## Architecture
+
+SpendSmart runs as one full-stack Next.js application. The browser handles interaction and display. Only the server connects to the database.
+
+```mermaid
+flowchart LR
+    UI["Browser · React"] <-->|HTTPS| App["Next.js on Vercel"]
+    App <-->|Prisma| DB[("PostgreSQL · Neon")]
+    App <-->|Session| Auth["NextAuth.js"]
+    Auth <-->|OAuth| Google["Google"]
+```
+
+**What happens when you record a Rs. 1,500 expense?**
+
+1. The [transaction form](src/components/forms/TransactionForm.tsx) sends the amount, category, date and description to the [transactions API](src/app/api/transactions/route.ts).
+2. The server validates the entry and uses the [signed-in session](src/lib/auth.ts) to identify the owner. Prisma saves the transaction under that user's ID.
+3. The [dashboard](src/app/(dashboard)/dashboard/page.tsx) refreshes. In the sample week above, spending rises from **Rs. 10,800 to Rs. 12,300** and the remaining budget falls to **Rs. 12,700**.
+
+**What if you save it instead?** Moving Rs. 1,500 into the vault also leaves **Rs. 12,700** available this week, but spending stays at **Rs. 10,800**. The dashboard and reports share the same [ledger calculations](src/lib/ledger.ts) so neither counts a transfer as a purchase.
+
+Transactions are stored in PostgreSQL in Sri Lankan rupees. Custom budget limits and display currency preferences are saved in the current browser.
 
 ---
 
